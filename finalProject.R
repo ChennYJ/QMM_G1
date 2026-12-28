@@ -1,3 +1,8 @@
+#import the cleaned data (296 responses, 27 columns): "Processed Dataset.xlsx"#
+#install.packages("readxl")#
+library(readxl)
+data1 <- as.data.frame(read_excel("Processed Dataset.xlsx"))
+
 #data preparation for our own file (not part of EFA)#
 #save control variables BEFORE removing them#
 #col 1 = generational cohort (0 = Gen Y, 1 = Gen Z)#
@@ -8,8 +13,8 @@ table(controls$cohort)   # 0 = 65, 1 = 231
 
 #drop 3 non-scale columns (generation, gender, income) before EFA#
 data1 <- data1[, 2:25]
-ncol(data1)   # 要是 24
-names(data1)  # 要是 fit1 ... intention5
+ncol(data1)   # should be 24
+names(data1)  # should be fit1 ... intention5
 
 #load and use three packages for EFA#
 install.packages("corpcor")
@@ -35,7 +40,7 @@ print.psych(pc1, digits=3, sort=TRUE)
 #dataA: drop all preferences (fit, novelty, connection, intention; 20 questions)#
 dataA <- data1[, !(names(data1) %in% c("preference1","preference2",
                                        "preference3","preference4"))]
-ncol(dataA)   # 要是 20
+ncol(dataA)   # should be 20
 evA <- eigen(cor(dataA))
 evA$values    # 4 eigenvalues > 1, so nfactors = 4
 pcA <- principal(dataA, nfactors=4, rotate="varimax")
@@ -44,7 +49,7 @@ print.psych(pcA, digits=3, sort=TRUE)
 #dataB: only intention and preferences (9 questions)#
 dataB <- data1[, c("preference1","preference2","preference3","preference4",
                    "intention1","intention2","intention3","intention4","intention5")]
-ncol(dataB)   # 要是 9
+ncol(dataB)   # should be 9
 evB <- eigen(cor(dataB))
 evB$values    # only 1 eigenvalue > 1; nfactors = 2 based on theory (2 variables)
 pcB <- principal(dataB, nfactors=2, rotate="varimax")
@@ -159,27 +164,33 @@ lm2_genz <- lm(intention ~ fit + novelty + connection + gender + income,
 summary(lm2_genz)   # Gen Z, n = 231
 
 #Step 2: test whether each coefficient differs between the two groups#
-#z = (b_GenY - b_GenZ) / sqrt(SE_GenY^2 + SE_GenZ^2)  (Paternoster et al., 1998)#
+#t = (b_GenZ - b_GenY) / sqrt(SE_GenZ^2 + SE_GenY^2)  (Paternoster et al., 1998)#
 coef_y <- summary(lm2_geny)$coefficients
 coef_z <- summary(lm2_genz)$coefficients
 iv <- c("fit", "novelty", "connection")
 b_y  <- coef_y[iv, "Estimate"];   se_y <- coef_y[iv, "Std. Error"]
 b_z  <- coef_z[iv, "Estimate"];   se_z <- coef_z[iv, "Std. Error"]
-z <- (b_y - b_z) / sqrt(se_y^2 + se_z^2)
+z <- (b_z - b_y) / sqrt(se_y^2 + se_z^2)
 p <- 2 * (1 - pnorm(abs(z)))
 compare <- data.frame(b_GenY = round(b_y, 3), SE_GenY = round(se_y, 3),
                       b_GenZ = round(b_z, 3), SE_GenZ = round(se_z, 3),
                       z = round(z, 2), p = round(p, 3))
-compare
+compare   # fit -0.63, novelty -4.27, connection -0.59
 #H4a supported if fit: b_GenY > b_GenZ and p < .05#
 #H4b supported if novelty: b_GenZ > b_GenY and p < .05#
 #H4c supported if connection: b_GenZ > b_GenY and p < .05#
 
+#robustness check: pooled regression with cohort interaction terms#
+lm2_int <- lm(intention ~ (fit + novelty + connection) * cohort + gender + income,
+              data = data3)
+summary(lm2_int)
+
 #############################################################
 #Analysis 3: mediation by brand preference (H5a-H5c)#
+#controls: gender, cohort and income#
 library(lavaan)
-m3 <- 'preference ~ a1*fit + a2*novelty + a3*connection + gender + income
-       intention  ~ c1*fit + c2*novelty + c3*connection + b*preference + gender + income
+m3 <- 'preference ~ a1*fit + a2*novelty + a3*connection + gender + cohort + income
+       intention  ~ c1*fit + c2*novelty + c3*connection + b*preference + gender + cohort + income
        a1b := a1*b
        a2b := a2*b
        a3b := a3*b
@@ -187,8 +198,8 @@ m3 <- 'preference ~ a1*fit + a2*novelty + a3*connection + gender + income
        a2bc2 := a2*b*c2
        a3bc3 := a3*b*c3'
 
-set.seed(123)   # so bootstrap results can be reproduced
-sem3 <- sem(m3, data = data3, se = "bootstrap", bootstrap = 5000)   # takes 1-2 minutes
+set.seed(123)   
+sem3 <- sem(m3, data = data3, se = "bootstrap", bootstrap = 5000)   
 summary(sem3, standardized = TRUE, rsquare = TRUE)
 
 #95% bootstrap CI for indirect effects (significant if CI excludes 0)#
